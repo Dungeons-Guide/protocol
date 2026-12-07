@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+// Realtime channel: binary protobuf frames over wss://api.dungeons.guide/v3/ws.
+// Every client frame is a ClientEvent, every server frame a ServerEvent.
+package dungeonsguide.v3.realtime;
+
+option java_package = "kr.syeyoung.dungeonsguide.proto";
+option java_multiple_files = true;
+
+message ClientEvent {
+  string id = 1;  // chosen by the client, echoed back in Ack.id
+  oneof event {
+    ConsentUpdate consent = 10;
+    PartyCommand party = 11;
+    Ping ping = 12;
+    Watch watch = 13;
+  }
+}
+
+message ServerEvent {
+  uint64 seq = 1;  // per-player sequence for resume; 0 until the resume buffer exists
+  oneof event {
+    Ack ack = 10;
+    PartyUpdate party = 11;
+    Pong pong = 12;
+    PlayerInfo player_info = 13;
+    Notice notice = 14;
+  }
+}
+
+// A line for the chat, from DG staff: release news, maintenance, or a note to one player.
+message Notice {
+  string text = 1;
+}
+
+// Policy versions the player accepted in the mod, e.g. {"privacy": 3}. Replaces the session's set.
+message ConsentUpdate {
+  map<string, int32> accepted = 1;
+}
+
+message Ping {}
+message Pong {}
+
+message Ack {
+  string id = 1;
+  bool ok = 2;
+  Error error = 3;
+}
+
+message Error {
+  string code = 1;      // consent_required | unavailable | invalid | not_found
+  string message = 2;
+  string document = 3;  // consent_required: which policy
+  int32 version = 4;    // consent_required: minimum version
+}
+
+message PartyCommand {
+  oneof command {
+    Create create = 1;
+    Join join = 2;
+    Leave leave = 3;
+  }
+  message Create {}
+  message Join { string party_id = 1; }
+  message Leave {}
+}
+
+// The receiver's current party. An empty party_id means the receiver is no longer in a party.
+message PartyUpdate {
+  string party_id = 1;
+  repeated string members = 2;
+}
+
+// The players this session wants PlayerInfo about (e.g. its tab list); replaces the previous set.
+// Needs no consent: others' cosmetics and DG-online status are public.
+message Watch {
+  repeated string players = 1;
+}
+
+// A watched player's state: sent in full when watching starts, then with just what changed.
+message PlayerInfo {
+  string player = 1;
+  optional bool online = 2;      // connected to DG with privacy accepted (the DG indicator)
+  optional string cosmetics = 3; // JSON: {"<slot>": {"feature", "cosmetic" (feature metadata), "input"}}
+}
+
+// Internal HTTP bodies, realtime -> api. Never exposed publicly.
+message InternalPartyCommand {
+  string player = 1;
+  PartyCommand command = 2;
+}
+
+message InternalPartyResult {
+  bool ok = 1;
+  Error error = 2;
+}
