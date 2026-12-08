@@ -14,6 +14,7 @@ message ClientEvent {
     PartyCommand party = 11;
     Ping ping = 12;
     Watch watch = 13;
+    PartyMessage party_message = 14;
   }
 }
 
@@ -25,6 +26,10 @@ message ServerEvent {
     Pong pong = 12;
     PlayerInfo player_info = 13;
     Notice notice = 14;
+    PartyCheck party_check = 15;
+    PartyInvite party_invite = 16;
+    PartyAskAnswer party_ask_answer = 17;
+    PartyRelay party_relay = 18;
   }
 }
 
@@ -48,27 +53,71 @@ message Ack {
 }
 
 message Error {
-  string code = 1;      // consent_required | unavailable | invalid | not_found
+  string code = 1;      // consent_required | unavailable | invalid | not_found | not_in_party | internal
   string message = 2;
   string document = 3;  // consent_required: which policy
   int32 version = 4;    // consent_required: minimum version
 }
 
+// DG parties: the channel of a Hypixel party (dungeon team). Membership is checked against Hypixel by asking
+// a member already in the DG party, as Hypixel can't be asked directly.
 message PartyCommand {
+  reserved 1;  // Create: joining with no DG member in the Hypixel party makes a new party
   oneof command {
-    Create create = 1;
     Join join = 2;
     Leave leave = 3;
+    CheckAnswer check_answer = 4;
+    SetJoinSecret set_join_secret = 5;
+    AskToJoin ask_to_join = 6;
   }
-  message Create {}
-  message Join { string party_id = 1; }
+  // Sent whenever the Hypixel party changes: its members' names, the sender included. The sender gets a party
+  // of their own at once, and moves into a member's DG party once that member's client confirms (PartyCheck).
+  message Join { repeated string members = 1; }
   message Leave {}
+  // The answer to a PartyCheck: whether that player is in this client's Hypixel party.
+  message CheckAnswer {
+    string token = 1;
+    bool in_party = 2;
+  }
+  // Ask to join (e.g. Discord Rich Presence): whoever has this secret may ask this client to invite them.
+  // Empty: stop accepting.
+  message SetJoinSecret { string secret = 1; }
+  // Asks the holder of this secret to invite the sender (they get PartyInvite, the sender PartyAskAnswer).
+  message AskToJoin { string secret = 1; }
 }
 
 // The receiver's current party. An empty party_id means the receiver is no longer in a party.
 message PartyUpdate {
   string party_id = 1;
   repeated string members = 2;
+}
+
+// Is this player in your Hypixel party? Answer with PartyCommand.CheckAnswer and the same token.
+message PartyCheck {
+  string player_name = 1;
+  string token = 2;
+}
+
+// Someone with your join secret asks to join: invite them in game (/p invite).
+message PartyInvite {
+  string player_name = 1;
+}
+
+// Your ask to join reached this player: accept their invite when it comes.
+message PartyAskAnswer {
+  string inviter_name = 1;
+}
+
+// To everyone in the sender's party (the sender included). The payload is the mod's own format; no size or
+// rate limit beyond the WebSocket's.
+message PartyMessage {
+  bytes payload = 1;
+}
+
+// A PartyMessage from a member.
+message PartyRelay {
+  string from = 1;  // the member's uuid
+  bytes payload = 2;
 }
 
 // The players this session wants PlayerInfo about (e.g. its tab list); replaces the previous set.
@@ -82,15 +131,4 @@ message PlayerInfo {
   string player = 1;
   optional bool online = 2;      // connected to DG with privacy accepted (the DG indicator)
   optional string cosmetics = 3; // JSON: {"<slot>": {"feature", "cosmetic" (feature metadata), "input"}}
-}
-
-// Internal HTTP bodies, realtime -> api. Never exposed publicly.
-message InternalPartyCommand {
-  string player = 1;
-  PartyCommand command = 2;
-}
-
-message InternalPartyResult {
-  bool ok = 1;
-  Error error = 2;
 }
